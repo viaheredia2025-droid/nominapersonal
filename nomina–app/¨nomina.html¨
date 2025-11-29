@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>App de Gestión de Pagos Quincenales</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <style>
+        /* Estilos personalizados */
+        body { font-family: Arial, sans-serif; background-color: #f4f7f6; color: #333; }
+        #app { max-width: 1400px; margin: 20px auto; padding: 20px; background-color: #fff; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.08); }
+        h1 { color: #007bff; border-bottom: 2px solid #e0e0e0; padding-bottom: 10px; }
+        h2 { color: #343a40; margin-top: 30px; }
+        
+        .table-container { overflow-x: auto; margin-bottom: 30px; }
+        table { min-width: 1000px; /* Asegura que la tabla no se colapse */ }
+        
+        th, td { padding: 12px 15px; text-align: left; vertical-align: middle; font-size: 14px; }
+        th { background-color: #eef2f5; font-weight: 600; }
+        
+        /* Campos de entrada en la tabla */
+        td input[type="number"], td input[type="text"], td input[type="date"] {
+            width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;
+            font-size: 14px;
+        }
+        
+        /* Estilos para celdas de solo lectura (valores fijos o calculados) */
+        .fixed-value, .calculated-value { background-color: #f8f9fa; color: #333; }
+        .calculated-value { font-weight: bold; }
+        
+        /* Estilo de la tarjeta de valores base */
+        .summary-card { background-color: #e9f5ff; border-left: 5px solid #007bff; padding: 15px; border-radius: 5px; margin-bottom: 20px; }
+        .summary-card p { margin-bottom: 5px; }
+        .summary-card strong { color: #0056b3; }
+
+        /* Estilo de la fila de totales */
+        .total-row { font-weight: bold; background-color: #d1ecf1 !important; color: #0c5460; }
+
+        /* Estilos del Modal */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.5); display: flex; justify-content: center; align-items: center; z-index: 1050;
+        }
+        .modal-content {
+            background-color: white; padding: 30px; border-radius: 8px; width: 90%; max-width: 500px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+        .modal-content label { display: block; margin-top: 10px; font-weight: 600; }
+        .modal-content input { margin-bottom: 15px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <h1>Gestión de Pagos Quincenales</h1>
+
+        <div class="summary-card">
+            <h4>Valores Base y Fijos</h4>
+            <p>Salario Neto Base Quincenal: <strong>{{ formatCurrency(fixedValues.salarioNetoBase) }}</strong></p>
+            <p>Valor Hora Extra Día/Tarde: <strong>{{ formatCurrency(fixedValues.valorHExtraDia) }}</strong></p>
+            <p>Valor Hora Extra Noche: <strong>{{ formatCurrency(fixedValues.valorHExtraNoche) }}</strong></p>
+            <button class="btn btn-secondary btn-sm" @click="toggleFixedValuesModal">Editar Valores Fijos</button>
+        </div>
+
+        <div v-if="showFixedValuesModal" class="modal-overlay">
+            <div class="modal-content">
+                <h3>Editar Valores Fijos</h3>
+                <label>Salario Neto Base Quincenal:</label>
+                <input type="number" class="form-control" v-model.number="tempFixedValues.salarioNetoBase">
+                <label>Valor Hora Extra Día/Tarde (1.5x):</label>
+                <input type="number" class="form-control" v-model.number="tempFixedValues.valorHExtraDia">
+                <label>Valor Hora Extra Noche (1.5x):</label>
+                <input type="number" class="form-control" v-model.number="tempFixedValues.valorHExtraNoche">
+                <button class="btn btn-primary me-2" @click="saveFixedValues">Guardar</button>
+                <button class="btn btn-danger" @click="cancelFixedValues">Cancelar</button>
+            </div>
+        </div>
+        
+        <h2>Registro de Quincenas</h2>
+        <div class="table-container">
+            <table class="table table-bordered table-striped">
+                <thead>
+                    <tr>
+                        <th style="min-width: 120px;">Fecha</th>
+                        <th>Nombre</th>
+                        <th>Puesto</th>
+                        <th style="min-width: 130px;">Salario Neto Base</th>
+                        <th title="Cantidad de Horas Extra trabajadas de 6:00 a 22:00">Cant. H. Extra Día</th>
+                        <th style="min-width: 130px;">Valor H. Extra Día</th>
+                        <th title="Cantidad de Horas Extra trabajadas de 22:00 a 6:00">Cant. H. Extra Noche</th>
+                        <th style="min-width: 130px;">Valor H. Extra Noche</th>
+                        <th style="min-width: 130px;">Total Extras Día</th>
+                        <th style="min-width: 130px;">Total Extras Noche</th>
+                        <th style="min-width: 130px;">Total Horas Extras</th>
+                        <th style="min-width: 130px;">Deducciones Adicionales</th>
+                        <th style="min-width: 130px;">Saldo Neto a Pagar</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="(quincena, index) in quincenas" :key="quincena.id">
+                        <td><input type="date" v-model="quincena.fecha" @change="saveData"></td>
+                        <td><input type="text" v-model="quincena.nombre" @change="saveData"></td>
+                        <td><input type="text" v-model="quincena.puesto" @change="saveData"></td>
+                        <td class="fixed-value">{{ formatCurrency(fixedValues.salarioNetoBase) }}</td>
+                        <td><input type="number" v-model.number="quincena.cantHExtraDia" @change="saveData"></td>
+                        <td class="fixed-value">{{ formatCurrency(fixedValues.valorHExtraDia) }}</td>
+                        <td><input type="number" v-model.number="quincena.cantHExtraNoche" @change="saveData"></td>
+                        <td class="fixed-value">{{ formatCurrency(fixedValues.valorHExtraNoche) }}</td>
+                        <td class="calculated-value">{{ formatCurrency(quincena.totalExtrasDia) }}</td>
+                        <td class="calculated-value">{{ formatCurrency(quincena.totalExtrasNoche) }}</td>
+                        <td class="calculated-value">{{ formatCurrency(quincena.totalHorasExtras) }}</td>
+                        <td><input type="number" v-model.number="quincena.deduccionesAdicionales" @change="saveData"></td>
+                        <td class="calculated-value">{{ formatCurrency(quincena.saldoNetoAPagar) }}</td>
+                        <td>
+                            <button class="btn btn-danger btn-sm" @click="removeQuincena(index)">Eliminar</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <button class="btn btn-primary btn-add" @click="addQuincena"> Agregar Quincena</button>
+
+        <hr>
+
+        <h2 class="mt-5">Resumen Anual</h2>
+        <table class="table table-bordered table-hover">
+            <thead>
+                <tr>
+                    <th>Mes</th>
+                    <th>Salario Neto Base (Mes)</th>
+                    <th>Total Extras (Mes)</th>
+                    <th>Total Deducciones (Mes)</th>
+                    <th>Total Cobrado (Mes)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="(monthData, monthName) in resumenAnual" :key="monthName" :class="{'total-row': monthName === 'Total Anual'}">
+                    <td>{{ monthName }}</td>
+                    <td>{{ formatCurrency(monthData.salarioNetoBaseMes) }}</td>
+                    <td>{{ formatCurrency(monthData.totalExtrasMes) }}</td>
+                    <td>{{ formatCurrency(monthData.totalDeduccionesMes) }}</td>
+                    <td>{{ formatCurrency(monthData.totalCobradoMes) }}</td>
+                </tr>
+            </tbody>
+        </table>
+
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/vue@2/dist/vue.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+        new Vue({
+            el: '#app',
+            data: {
+                quincenas: [],
+                // Valores iniciales basados en tus cálculos
+                fixedValues: {
+                    salarioNetoBase: 224000,
+                    valorHExtraDia: 2800,
+                    valorHExtraNoche: 2800
+                },
+                showFixedValuesModal: false,
+                tempFixedValues: {}
+            },
+            created() {
+                this.loadData();
+                // Si no hay datos cargados, agrega una fila inicial
+                if (this.quincenas.length === 0) {
+                    this.addQuincena();
+                }
+            },
+            computed: {
+                resumenAnual() {
+                    const year = new Date().getFullYear();
+                    const monthNames = [
+                        'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                        'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+                    ];
+
+                    // Inicializa el objeto de resumen
+                    const months = {};
+                    monthNames.forEach(name => {
+                        months[name] = { salarioNetoBaseMes: 0, totalExtrasMes: 0, totalDeduccionesMes: 0, totalCobradoMes: 0 };
+                    });
+                    months['Total Anual'] = { salarioNetoBaseMes: 0, totalExtrasMes: 0, totalDeduccionesMes: 0, totalCobradoMes: 0 };
+
+                    // Recorre las quincenas y acumula los valores
+                    this.quincenas.forEach(q => {
+                        const qDate = new Date(q.fecha);
+                        if (!isNaN(qDate) && qDate.getFullYear() === year) {
+                            const monthIndex = qDate.getMonth();
+                            const monthName = monthNames[monthIndex];
+
+                            if (months[monthName]) {
+                                months[monthName].salarioNetoBaseMes += this.fixedValues.salarioNetoBase;
+                                months[monthName].totalExtrasMes += q.totalHorasExtras;
+                                months[monthName].totalDeduccionesMes += q.deduccionesAdicionales;
+                                months[monthName].totalCobradoMes += q.saldoNetoAPagar;
+                            }
+                            
+                            // Acumula el Total Anual
+                            months['Total Anual'].salarioNetoBaseMes += this.fixedValues.salarioNetoBase;
+                            months['Total Anual'].totalExtrasMes += q.totalHorasExtras;
+                            months['Total Anual'].totalDeduccionesMes += q.deduccionesAdicionales;
+                            months['Total Anual'].totalCobradoMes += q.saldoNetoAPagar;
+                        }
+                    });
+
+                    return months;
+                }
+            },
+            methods: {
+                // Función de formateo de moneda (Colones Costarricenses - CRC)
+                formatCurrency(value) {
+                    if (typeof value !== 'number') return this.formatCurrency(0);
+                    // Redondea a 2 decimales para precisión visual
+                    const roundedValue = Math.round(value * 100) / 100; 
+                    return new Intl.NumberFormat('es-CR', { style: 'currency', currency: 'CRC' }).format(roundedValue);
+                },
+                // Lógica de cálculo principal de cada fila
+                calculateQuincena(quincena) {
+                    const cantDia = quincena.cantHExtraDia || 0;
+                    const cantNoche = quincena.cantHExtraNoche || 0;
+                    const deducciones = quincena.deduccionesAdicionales || 0;
+
+                    // I. Totales por tipo de extra
+                    quincena.totalExtrasDia = cantDia * this.fixedValues.valorHExtraDia;
+                    quincena.totalExtrasNoche = cantNoche * this.fixedValues.valorHExtraNoche;
+
+                    // II. Total de todas las extras
+                    quincena.totalHorasExtras = quincena.totalExtrasDia + quincena.totalExtrasNoche;
+
+                    // III. Saldo Neto Final
+                    quincena.saldoNetoAPagar = this.fixedValues.salarioNetoBase + quincena.totalHorasExtras - deducciones;
+                },
+                // Operaciones de filas
+                addQuincena() {
+                    const newQuincena = {
+                        id: Date.now(),
+                        fecha: new Date().toISOString().split('T')[0], // Formato YYYY-MM-DD
+                        nombre: 'Mi Nombre',
+                        puesto: 'Mi Puesto',
+                        cantHExtraDia: 0,
+                        cantHExtraNoche: 0,
+                        deduccionesAdicionales: 0,
+                        totalExtrasDia: 0,
+                        totalExtrasNoche: 0,
+                        totalHorasExtras: 0,
+                        saldoNetoAPagar: this.fixedValues.salarioNetoBase
+                    };
+                    this.calculateQuincena(newQuincena);
+                    this.quincenas.push(newQuincena);
+                    this.saveData();
+                },
+                removeQuincena(index) {
+                    if (confirm('¿Estás seguro de que quieres eliminar esta quincena?')) {
+                        this.quincenas.splice(index, 1);
+                        this.saveData();
+                    }
+                },
+                
+                // Persistencia de datos (LocalStorage)
+                saveData() {
+                    localStorage.setItem('quincenasData', JSON.stringify(this.quincenas));
+                    localStorage.setItem('fixedValuesData', JSON.stringify(this.fixedValues));
+                    // Ejecutar el cálculo para reflejar los cambios en el resumen
+                    this.quincenas.forEach(q => this.calculateQuincena(q));
+                },
+                loadData() {
+                    const storedQuincenas = localStorage.getItem('quincenasData');
+                    if (storedQuincenas) {
+                        // Asegura que los valores numéricos se parseen correctamente
+                        const data = JSON.parse(storedQuincenas).map(q => ({
+                            ...q,
+                            cantHExtraDia: Number(q.cantHExtraDia) || 0,
+                            cantHExtraNoche: Number(q.cantHExtraNoche) || 0,
+                            deduccionesAdicionales: Number(q.deduccionesAdicionales) || 0
+                        }));
+                        this.quincenas = data;
+                    }
+                    const storedFixedValues = localStorage.getItem('fixedValuesData');
+                    if (storedFixedValues) {
+                        this.fixedValues = JSON.parse(storedFixedValues);
+                    }
+                },
+                
+                // Manejo del Modal de Valores Fijos
+                toggleFixedValuesModal() {
+                    // Crea una copia profunda para editar
+                    this.tempFixedValues = JSON.parse(JSON.stringify(this.fixedValues)); 
+                    this.showFixedValuesModal = true;
+                },
+                saveFixedValues() {
+                    // Actualiza los valores fijos
+                    this.fixedValues = JSON.parse(JSON.stringify(this.tempFixedValues));
+                    this.showFixedValuesModal = false;
+                    this.saveData(); // Esto dispara el watcher y recalcula todo
+                },
+                cancelFixedValues() {
+                    this.showFixedValuesModal = false;
+                }
+            },
+            watch: {
+                // Observar cambios en las quincenas para recalcular y guardar
+                quincenas: {
+                    handler() {
+                        // Altera la quincena. Esto es necesario para que Vue detecte el cambio en las filas calculadas.
+                        this.quincenas.forEach(q => this.calculateQuincena(q)); 
+                    },
+                    deep: true
+                },
+                // Observar cambios en los valores fijos para recalcular quincenas
+                fixedValues: {
+                    handler() {
+                        this.quincenas.forEach(q => this.calculateQuincena(q));
+                    },
+                    deep: true
+                }
+            }
+        });
+    </script>
+</body>
+</html>
